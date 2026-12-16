@@ -1,0 +1,61 @@
+{
+  "name": "dsh-moss-live",
+  "version": "0.1.0",
+  "description": "Full-duplex realtime speech for DSH Go and the DSH desktop web client, with native Session transcripts.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./config": "./lib/config.js",
+    "./moss-live": "./lib/moss-live.js",
+    "./transcripts": "./lib/transcripts.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/call.js && node --check lib/config.js && node --check lib/desktop.js && node --check lib/moss-live.js && node --check lib/transcripts.js"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.18.5 || 3.19.0 || ^3.20.0-alpha.4",
+    "ws": "^8.21.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "minApp": "1.9.3",
+    "title": {
+      "zh": "实时语音",
+      "en": "Realtime speech"
+    },
+    "capabilities": [
+      "realtime"
+    ],
+    "contributes": {}
+  }
+}
