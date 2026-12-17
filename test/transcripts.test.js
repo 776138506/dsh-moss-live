@@ -33,15 +33,18 @@ const input = () => ({
   turns: [{ id: 'turn-1', user: '你好', assistant: '你好，请讲。', cut: true }],
 });
 
-test('records one closed original Session turn without invoking a model', async () => {
+test('records native chat and Trajectory events without invoking a model or private plugin records', async () => {
   const { ctx, agent, events } = fixture();
   assert.deepEqual(await appendRealtimeTranscript(ctx, input()), { ok: true, status: 'appended' });
   assert.deepEqual(events.map(event => event.type), [
     'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
   ]);
   assert.equal(events[0].data.turn, 1);
+  assert.deepEqual(events[2].options, { surfaceOp: 'append' });
+  assert.deepEqual(events[3].options, { surfaceOp: 'append' });
   assert.equal(events[3].data.interrupted, true);
   assert.equal(events[3].data.message.source.provider, 'moss_live');
+  assert.equal(events.some(event => event.type.startsWith('plugin:') || event.type === 'tool/call'), false);
   assert.equal(agent.runs, 1);
   assert.equal(Object.hasOwn(agent, 'prompt'), false);
 });
@@ -63,6 +66,14 @@ test('refuses active Sessions and invalid text', async () => {
   const bad = input();
   bad.turns[0].user = 'bad\0text';
   await assert.rejects(appendRealtimeTranscript(ctx, bad), error => error instanceof TranscriptError && error.status === 400);
+});
+
+test('rejects an empty call instead of fabricating a trajectory message', async () => {
+  const { ctx, agent, events } = fixture();
+  const empty = { ...input(), turns: [] };
+  await assert.rejects(appendRealtimeTranscript(ctx, empty), error => error instanceof TranscriptError && error.status === 400);
+  assert.equal(events.length, 0);
+  assert.equal(agent.runs, 0);
 });
 
 test('drops a disconnected caller before maintenance', async () => {

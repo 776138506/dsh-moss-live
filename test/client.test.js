@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-test('browser client contributes shared settings and the current-session realtime panel', () => {
+test('browser client contributes shared settings and a microphone left of the session panel', () => {
   let definition;
   const window = { __ModuleLoader__: { load(value) { definition = value; } } };
   const filename = new URL('../lib/client.js', import.meta.url);
@@ -22,8 +22,9 @@ test('browser client contributes shared settings and the current-session realtim
   plugin.apply(ctx);
   assert.deepEqual([...plugin.inject], ['slots', 'connection', 'configForms', 'remote', 'remote.credentials']);
   assert.deepEqual(entries.map(entry => entry.options.name), [
-    'settings.section', 'conversation.session.panel.section',
+    'settings.section', 'conversation.session.header.utilities',
   ]);
   assert.equal(entries[0].options.id, 'dsh-moss-live:settings');
   assert.equal(entries[1].options.id, 'dsh-moss-live:realtime');
+  assert.equal(entries[1].options.order, -20);
 });

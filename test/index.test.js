@@ -13,3 +13,23 @@ test('mobile realtime registration does not require a desktop web server', () =>
   apply(ctx, {});
   assert.equal(typeof realtime, 'function');
 });
+
+test('desktop configuration opts out of a duplicate generated settings page', () => {
+  const fiber = {};
+  let effect;
+  let configured;
+  const ctx = {
+    fiber,
+    inject(deps, callback) {
+      if (deps.includes('settings')) {
+        callback({
+          settings: { configure(options, owner) { configured = { options, owner }; } },
+          effect(callback) { effect = callback; },
+        });
+      }
+    },
+  };
+  apply(ctx, {});
+  effect();
+  assert.deepEqual(configured, { options: { auto: false }, owner: fiber });
+});

@@ -142,7 +142,7 @@ async function startHostCall(flush = true) {
   return { ...fixture, ws, call };
 }
 
-test('hangup writes the original DSH Session before recorded and closed receipts', async () => {
+test('hangup writes original chat and Trajectory events before recorded and closed receipts', async () => {
   const { ws, events } = await startHostCall();
   ws.receive({ t: 'end' });
   await waitFor(() => ws.sent.some(message => message.t === 'closed'));

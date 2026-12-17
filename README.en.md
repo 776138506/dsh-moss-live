@@ -1,6 +1,6 @@
 # DSH MOSS Live
 
-Run MOSS Live full-duplex speech as a standalone DSH plugin. On phones it reuses DSH Go's existing call button, call page and audio pipeline. On desktop it adds a **Realtime speech** section to the existing DSH session panel.
+Run MOSS Live full-duplex speech as a standalone DSH plugin. On phones it reuses DSH Go's existing call button, call page and audio pipeline. On desktop it adds a microphone action to the original conversation header.
 
 ## Features
 
@@ -9,15 +9,16 @@ Run MOSS Live full-duplex speech as a standalone DSH plugin. On phones it reuses
 - Full-duplex capture and playback, mute, interruption, transcripts and actual playback receipts.
 - Browser capture/playback with explicit degradation when a secure context, microphone permission or AudioWorklet is unavailable.
 - On hangup, the Host appends final transcripts to the current original DSH Session and sends the recording result before closing. No separate history, duplicate write or extra model turn.
+- User/assistant transcripts and closed Turn/Step boundaries use standard DSH events, so they appear in both the original conversation and Trajectory. No fabricated tool calls or private records reserved for DSH's internal experimental packages.
 - Separate user and developer settings, including official persona, scenario, language, voice, speed, volume, standby, memory-scope and delegation fields.
 
 ## Install and configure
 
-1. Install and enable `dsh-moss-live` from DSH Market, or install a package from this repository's Releases.
+1. Pack this source tree as a tarball for local installation in DSH. Direct DSH Market installation becomes available only after the npm release is published and indexed.
 2. Open the plugin settings and enter the API key under **Model credentials**. It is written only to the Host credential store, never to the app, browser or repository.
 3. Most users only need **Persona** and **Conversation & voice**. Leave **Developer settings** unchanged unless you need a different compatible endpoint, model, output rate or delivery lead.
-4. On a phone, use the original call button in a conversation. On desktop, open **Realtime speech** in the original session panel.
-5. Return to the same conversation after hanging up to see the recording result and saved turns.
+4. On a phone, use the original call button in a conversation. On desktop, click the microphone icon immediately left of the session-panel button in the conversation header.
+5. Return to the same conversation after hanging up to see the recording result; saved turns appear in both the conversation and its **Trajectory** tab.
 
 ### Requirements
 
