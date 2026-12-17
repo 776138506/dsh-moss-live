@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Test and publish npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      package: ${{ steps.meta.outputs.package }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v6
+
+      - name: Use the project Node version
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.3
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Validate tag and package metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if [ "$package" != "dsh-realtime-assistant" ]; then
+            echo "Unexpected package name: $package" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME must be v$version" >&2
+            exit 1
+          fi
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Test and check package
+        run: |
+          npm test
+          npm run check
+          npm pack --dry-run
+
+      - name: Publish with npm trusted publishing
+        id: publish
+        shell: bash
+        env:
+          PACKAGE: ${{ steps.meta.outputs.package }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if npm view "$PACKAGE@$VERSION" version --json >/dev/null 2>&1; then
+            echo "$PACKAGE@$VERSION already exists; skipping npm publish"
+          else
+            npm publish --access public
+          fi
+
+      - name: Verify the public npm version
+        shell: bash
+        env:
+          PACKAGE: ${{ steps.meta.outputs.package }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          actual=""
+          for attempt in {1..18}; do
+            actual=$(npm view "$PACKAGE@$VERSION" version 2>/dev/null || true)
+            if [ "$actual" = "$VERSION" ]; then
+              echo "Verified $PACKAGE@$actual"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "$PACKAGE@$VERSION is not publicly visible yet" >&2
+          exit 1
+
+  market:
+    name: Submit DSH Go market upgrade
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.MARKET_PAT }}
+      PACKAGE: ${{ needs.publish.outputs.package }}
+      VERSION: ${{ needs.publish.outputs.version }}
+      SOURCE_REPO: ${{ github.repository }}
+      MARKET_UPSTREAM: ccch1mneyyy/dsh-go-market
+      MARKET_FORK: 776138506/dsh-go-market
+    steps:
+      - name: Check out release automation
+        uses: actions/checkout@v6
+
+      - name: Create or reuse the market upgrade PR
+        shell: bash
+        run: bash scripts/release-market.sh
