@@ -76,6 +76,10 @@ class FakeProviderSocket extends EventEmitter {
     this.sent.push({ packet, options });
     if (typeof packet !== 'string') return;
     const message = JSON.parse(packet);
+    if (message.type === 'session.update') {
+      queueMicrotask(() => this.emit('message', JSON.stringify({ type: 'session.updated', session: message.session }), false));
+      return;
+    }
     const replies = {
       attach_session: ['session_attached', { session_id: 'moss-session' }],
       'session.update': ['session.updated', { error: '' }],
@@ -115,18 +119,20 @@ function hostFixture(flush = true) {
     persona: { name: '', aliases: '', prompt: '' },
     conversation: {
       instructions: '', scenarioPreset: 'normal', scenarioDescription: '', replyLanguage: 'auto', voiceName: '',
-      speed: 1, volumeDb: 0, idleTimeoutS: 0, wakePolicy: 'speech', memoryScope: 'session', userId: '', delegation: 'none',
+      memoryScope: 'session', userId: '',
     },
     developer: {
       protocol: 'moss_live', endpoint: 'wss://example.test/v1/realtime', model: 'moss-live-1.1', outputRate: 48000,
-      deliveryLeadMs: 0,
+      deliveryLeadMs: 0, speed: 1, volumeDb: 0, idleTimeoutS: 0, wakePolicy: 'speech', delegation: 'none',
     },
   };
   return { ctx, config, events };
 }
 
-async function startHostCall(flush = true) {
+async function startHostCall(flush = true, protocol = 'moss_live') {
   const fixture = hostFixture(flush);
+  fixture.config.developer.protocol = protocol;
+  if (protocol === 'openai_realtime') fixture.config.developer.model = 'gpt-realtime-2.1';
   const provider = new FakeProviderSocket();
   const ws = new FakeWebSocket();
   let call;
@@ -153,6 +159,18 @@ test('hangup writes original chat and Trajectory events before recorded and clos
     'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
   ]);
   assert.equal(events[2].data.id.includes('realtime:'), true);
+});
+
+test('OpenAI calls record into the same Session and Trajectory with the selected provider', async () => {
+  const { ws, events } = await startHostCall(true, 'openai_realtime');
+  ws.receive({ t: 'end' });
+  await waitFor(() => ws.sent.some(message => message.t === 'closed'));
+  assert.equal(ws.sent.find(message => message.t === 'recorded').status, 'appended');
+  assert.equal(events[3].data.message.source.provider, 'openai_realtime');
+  assert.equal(events[3].data.message.source.model, 'gpt-realtime-2.1');
+  assert.deepEqual(events.map(event => event.type), [
+    'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
+  ]);
 });
 
 test('a failed durable flush reaches the browser before the call closes', async () => {

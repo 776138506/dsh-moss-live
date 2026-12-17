@@ -24,7 +24,7 @@ test('browser client contributes shared settings and a microphone left of the se
   assert.deepEqual(entries.map(entry => entry.options.name), [
     'settings.section', 'conversation.session.header.utilities',
   ]);
-  assert.equal(entries[0].options.id, 'dsh-moss-live:settings');
-  assert.equal(entries[1].options.id, 'dsh-moss-live:realtime');
+  assert.equal(entries[0].options.id, 'dsh-realtime-assistant:settings');
+  assert.equal(entries[1].options.id, 'dsh-realtime-assistant:realtime');
   assert.equal(entries[1].options.order, -20);
 });

@@ -107,10 +107,12 @@ test('configuration uses only official fields and no fabricated emotion option',
     persona: { name: '小莫', aliases: '莫莫, 助手', prompt: '温和、冷静' },
     conversation: {
       instructions: '会议中简洁回答', scenarioPreset: 'cautious', scenarioDescription: '多人会议', replyLanguage: 'zh',
-      idleTimeoutS: 15, wakePolicy: 'speech', memoryScope: 'session', userId: '', delegation: 'none', voiceName: '',
-      speed: 1, volumeDb: 0,
+      memoryScope: 'session', userId: '', voiceName: '',
     },
-    developer: { endpoint: 'wss://example.test', model: 'moss-live-1.1', outputRate: 48000, deliveryLeadMs: 0 },
+    developer: {
+      endpoint: 'wss://example.test', model: 'moss-live-1.1', outputRate: 48000, deliveryLeadMs: 0,
+      idleTimeoutS: 15, wakePolicy: 'speech', delegation: 'none', speed: 1, volumeDb: 0,
+    },
   };
   const session = buildSessionUpdate(config);
   assert.deepEqual(session.persona.aliases, ['莫莫', '助手']);

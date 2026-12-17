@@ -7,29 +7,19 @@ test('mobile realtime registration does not require a desktop web server', () =>
   const ctx = {
     inject(deps, callback) {
       if (deps.includes('webServer')) return;
-      if (deps.includes('dshGo')) callback({ dshGo: { realtime(handler) { realtime = handler; } } });
+      if (deps.includes('dshGo')) callback({
+        dshGo: { realtime(handler) { realtime = handler; }, panel() {}, media() {} },
+        get() {},
+      });
     },
   };
   apply(ctx, {});
   assert.equal(typeof realtime, 'function');
 });
 
-test('desktop configuration opts out of a duplicate generated settings page', () => {
-  const fiber = {};
-  let effect;
-  let configured;
-  const ctx = {
-    fiber,
-    inject(deps, callback) {
-      if (deps.includes('settings')) {
-        callback({
-          settings: { configure(options, owner) { configured = { options, owner }; } },
-          effect(callback) { effect = callback; },
-        });
-      }
-    },
-  };
+test('keeps generated Schema settings available to DSH Go and desktop clients', () => {
+  const requested = [];
+  const ctx = { inject(deps) { requested.push(deps); } };
   apply(ctx, {});
-  effect();
-  assert.deepEqual(configured, { options: { auto: false }, owner: fiber });
+  assert.equal(requested.some(deps => deps.includes('settings')), false);
 });
