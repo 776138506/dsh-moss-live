@@ -1,6 +1,6 @@
 {
   "name": "dsh-realtime-assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MOSS Live and OpenAI Realtime full-duplex speech for DSH Go and desktop, with voice previews and native Session transcripts.",
   "type": "module",
   "main": "lib/index.js",
@@ -78,13 +78,22 @@
       "panels": [
         {
           "id": "voices",
-          "title": { "zh": "音色", "en": "Voices" },
+          "title": {
+            "zh": "音色",
+            "en": "Voices"
+          },
           "icon": "speaker",
-          "placement": ["plugin"],
+          "placement": [
+            "plugin"
+          ],
           "presentation": "page"
         }
       ],
-      "media": [{ "id": "voice-preview" }]
+      "media": [
+        {
+          "id": "voice-preview"
+        }
+      ]
     }
   }
 }
