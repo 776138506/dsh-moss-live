@@ -1,6 +1,6 @@
 {
   "name": "dsh-realtime-assistant",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "MOSS Live full-duplex speech, local DSH delegation and native Session transcripts for DSH Go and desktop.",
   "type": "module",
   "main": "lib/index.js",
