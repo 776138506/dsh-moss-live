@@ -80,8 +80,14 @@ class FakeProviderSocket extends EventEmitter {
       queueMicrotask(() => this.emit('message', JSON.stringify({ type: 'session.updated', session: message.session }), false));
       return;
     }
+    if (message.action === 'attach_session') {
+      queueMicrotask(() => this.emit('message', JSON.stringify({
+        action: 'session_attached',
+        data: { session_id: 'moss-session', ...(message.delegation?.type ? { delegation: message.delegation.type } : {}) },
+      }), false));
+      return;
+    }
     const replies = {
-      attach_session: ['session_attached', { session_id: 'moss-session' }],
       'session.update': ['session.updated', { error: '' }],
       'media.configure': ['media.configured', { error: '', output_audio: { sample_rate: 24000 } }],
       'media.output.configure': ['media.output.configured', { error: '' }],
@@ -99,16 +105,19 @@ function hostFixture(flush = true) {
     snapshotEvents: () => events.map((data, index) => ({ ...data, seq: index })),
     append: (type, data, options) => events.push({ type, data, options }),
   };
-  const agent = {
-    session, status: 'idle',
-    async runMaintenance(task) { return task(new AbortController().signal); },
-  };
+  const agent = { session, status: 'idle' };
+  const identity = { value: '', writes: 0 };
   const ctx = {
-    credentials: { resolve: async () => ({ value: 'test-only-secret' }) },
+    credentials: {
+      resolve: async ref => String(ref) === 'TEST_ONLY_CREDENTIAL'
+        ? { value: 'test-only-secret' }
+        : identity.value ? { value: identity.value } : undefined,
+      set: async (ref, value) => { identity.value = value; identity.writes++; },
+    },
     get(name) {
       return {
         sessionController: { resolveAgent: async () => ({ agent }) },
-        agents: { get: () => agent, turnBoundaryOf: () => ({ lastTurn: 0 }) },
+        agents: { get: () => agent },
         sessions: { flush: async () => flush },
       }[name];
     },
@@ -126,51 +135,88 @@ function hostFixture(flush = true) {
       deliveryLeadMs: 0, speed: 1, volumeDb: 0, idleTimeoutS: 0, wakePolicy: 'speech', delegation: 'none',
     },
   };
-  return { ctx, config, events };
+  return { ctx, config, events, identity };
 }
 
-async function startHostCall(flush = true, protocol = 'moss_live') {
+async function startHostCall(flush = true, delegation = 'none', configure = () => {}) {
   const fixture = hostFixture(flush);
-  fixture.config.developer.protocol = protocol;
-  if (protocol === 'openai_realtime') fixture.config.developer.model = 'gpt-realtime-2.1';
+  fixture.config.developer.delegation = delegation;
+  configure(fixture);
   const provider = new FakeProviderSocket();
   const ws = new FakeWebSocket();
   let call;
   attachDesktopSocket(ws, sessionId => {
-    call = new HostRealtimeCall(fixture.ctx, fixture.config, sessionId, async () => provider);
+    call = new HostRealtimeCall(fixture.ctx, fixture.config, sessionId, async url => {
+      fixture.target = url;
+      return provider;
+    });
     return call;
   });
   ws.receive({ t: 'start', sessionId: 'session-1' });
   await waitFor(() => ws.sent.some(message => message.t === 'ready'))
     .catch(() => assert.fail(`Host did not become ready: ${JSON.stringify({ received: ws.sent, provider: provider.sent, config: call?.config })}`));
   call.connection.emit('transcript', { user: true, turn: 'turn-1', text: '你好', done: true });
-  call.connection.emit('transcript', { user: false, turn: 'turn-1', reply: 'run-1', text: '你好，请讲。', done: true });
-  return { ...fixture, ws, call };
+  call.connection.emit('transcript', { user: false, turn: 'turn-1', reply: 'run-1', text: '你好，请讲。', done: true, final: true });
+  return { ...fixture, ws, call, provider };
 }
 
-test('hangup writes original chat and Trajectory events before recorded and closed receipts', async () => {
+test('user memory automatically persists a hidden identity and sends it only to MOSS', async () => {
+  const result = await startHostCall(true, 'none', fixture => {
+    fixture.config.developer.memoryScope = 'user';
+    fixture.config.developer.userId = '';
+  });
+  assert.match(result.identity.value, /^[0-9a-f-]{36}$/);
+  assert.equal(result.identity.writes, 1);
+  assert.equal(result.target.searchParams.get('user'), result.identity.value);
+  assert.equal(result.call.connection.options.userId, result.identity.value);
+  assert.equal(JSON.stringify(result.ws.sent).includes(result.identity.value), false);
+});
+
+test('session memory does not create a terminal identity', async () => {
+  const result = await startHostCall();
+  assert.equal(result.identity.writes, 0);
+  assert.equal(result.target.searchParams.has('user'), false);
+});
+
+test('switching session and user memory preserves the same persistent identity', async () => {
+  const fixture = hostFixture();
+  async function connect() {
+    const provider = new FakeProviderSocket();
+    let target;
+    const call = new HostRealtimeCall(fixture.ctx, fixture.config, 'session-1', async url => {
+      target = url;
+      return provider;
+    });
+    await call.start();
+    const identity = call.connection.options.userId;
+    await call.end();
+    return { identity, target };
+  }
+  fixture.config.developer.memoryScope = 'user';
+  const first = await connect();
+  fixture.config.developer.memoryScope = 'session';
+  const between = await connect();
+  fixture.config.developer.memoryScope = 'user';
+  const restored = await connect();
+  assert.equal(restored.identity, first.identity);
+  assert.equal(fixture.identity.writes, 1);
+  assert.equal(between.target.searchParams.has('user'), false);
+  assert.equal(restored.target.searchParams.get('user'), first.identity);
+});
+
+test('final speech is written before hangup, which only fills omissions and then closes', async () => {
   const { ws, events } = await startHostCall();
+  await waitFor(() => events.length === 2);
+  assert.equal(ws.sent.some(message => message.t === 'closed'), false);
+  assert.equal(ws.sent.find(message => message.t === 'recorded').status, 'appended');
   ws.receive({ t: 'end' });
   await waitFor(() => ws.sent.some(message => message.t === 'closed'));
   const kinds = ws.sent.map(message => message.t);
   assert.ok(kinds.indexOf('recorded') < kinds.indexOf('closed'));
-  assert.equal(ws.sent.find(message => message.t === 'recorded').status, 'appended');
-  assert.deepEqual(events.map(event => event.type), [
-    'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
-  ]);
-  assert.equal(events[2].data.id.includes('realtime:'), true);
-});
-
-test('OpenAI calls record into the same Session and Trajectory with the selected provider', async () => {
-  const { ws, events } = await startHostCall(true, 'openai_realtime');
-  ws.receive({ t: 'end' });
-  await waitFor(() => ws.sent.some(message => message.t === 'closed'));
-  assert.equal(ws.sent.find(message => message.t === 'recorded').status, 'appended');
-  assert.equal(events[3].data.message.source.provider, 'openai_realtime');
-  assert.equal(events[3].data.message.source.model, 'gpt-realtime-2.1');
-  assert.deepEqual(events.map(event => event.type), [
-    'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
-  ]);
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map(event => event.type), ['user/message', 'assistant/message']);
+  assert.equal(events[1].data.turn, 0);
+  assert.equal(events[0].data.id.includes('realtime:'), true);
 });
 
 test('a failed durable flush reaches the browser before the call closes', async () => {
@@ -180,5 +226,54 @@ test('a failed durable flush reaches the browser before the call closes', async 
   const failure = ws.sent.find(message => message.t === 'recordFailure');
   assert.equal(failure.code, 'transcript-flush-failed');
   assert.ok(ws.sent.findIndex(message => message.t === 'recordFailure') < ws.sent.findIndex(message => message.t === 'closed'));
-  assert.equal(events.at(-1).type, 'turn/end');
+  assert.equal(events.at(-1).type, 'assistant/message');
+});
+
+test('hangup keeps the child task running and later records only its parent summary', async () => {
+  const starts = [];
+  let release;
+  const { ws, call, provider, events } = await startHostCall(true, 'client', fixture => {
+    const originalGet = fixture.ctx.get.bind(fixture.ctx);
+    const subagents = {
+      resolveMaxDepth: () => 1,
+      async startActivation(request) {
+        starts.push(request);
+        return {
+          childId: 'child-session-1', name: 'agent-1',
+          result: new Promise(resolve => {
+            release = () => resolve({
+              stopReason: 'completed', output: [{ type: 'text', text: '本地任务完成' }],
+            });
+          }),
+        };
+      },
+    };
+    fixture.ctx.get = name => name === 'subagents' ? subagents : originalGet(name);
+  });
+  await waitFor(() => events.length === 2);
+  assert.equal(JSON.parse(provider.sent[0].packet).delegation.type, 'client');
+  call.connection.acceptEvent('session.delegation.created', {
+    delegation: { id: 'delegation-1', target: 'client' },
+    objective: '整理当前会议结论', purpose: 'task', context: [{ role: 'user', content: '刚才的会议' }],
+  });
+  await waitFor(() => starts.length === 1);
+  assert.equal(typeof starts[0].parent.session.append, 'function');
+  assert.equal(starts[0].delivery, 'caller');
+  assert.match(starts[0].prompt[0].text, /实时语音后台委派/);
+  assert.match(starts[0].prompt[0].text, /整理当前会议结论/);
+  ws.receive({ t: 'end' });
+  await waitFor(() => ws.sent.some(message => message.t === 'closed'));
+  assert.equal(call.delegation.stats.active, 1);
+  assert.equal(starts[0].signal.aborted, false);
+  assert.equal(events.length, 2);
+  release();
+  await waitFor(() => call.delegation.stats.active === 0);
+  assert.equal(events.at(-1).type, 'user/message');
+  assert.equal(events.at(-1).data.source.kind, 'subagent-settled');
+  assert.equal(events.at(-1).data.source.senderSessionId, 'child-session-1');
+  assert.match(events.at(-1).data.content[1].text, /本地任务完成/);
+  assert.equal(starts[0].signal.aborted, false);
+  assert.equal(provider.sent.some(item => typeof item.packet === 'string'
+    && JSON.parse(item.packet).action === 'session.commentary.append'
+    && JSON.parse(item.packet).status === 'completed'), false);
 });

@@ -8,19 +8,12 @@ function fixture() {
     snapshotEvents: () => events.map((data, index) => ({ ...data, seq: index })),
     append: (type, data, options) => events.push({ type, data, options }),
   };
-  const agent = {
-    session, status: 'idle', runs: 0,
-    async runMaintenance(task) {
-      if (agent.status !== 'idle') throw new Error('busy');
-      this.runs++;
-      return task(new AbortController().signal);
-    },
-  };
+  const agent = { session, status: 'idle' };
   const ctx = {
     get(name) {
       return {
         sessionController: { resolveAgent: async () => ({ agent }) },
-        agents: { get: () => agent, turnBoundaryOf: () => ({ lastTurn: events.filter(e => e.type === 'turn/start').length }) },
+        agents: { get: () => agent },
         sessions: { flush: async () => true },
       }[name];
     },
@@ -33,53 +26,55 @@ const input = () => ({
   turns: [{ id: 'turn-1', user: '你好', assistant: '你好，请讲。', cut: true }],
 });
 
-test('records native chat and Trajectory events without invoking a model or private plugin records', async () => {
+test('records native external messages without invoking a model or manufacturing Agent events', async () => {
   const { ctx, agent, events } = fixture();
   assert.deepEqual(await appendRealtimeTranscript(ctx, input()), { ok: true, status: 'appended' });
-  assert.deepEqual(events.map(event => event.type), [
-    'turn/start', 'step/start', 'user/message', 'assistant/message', 'step/end', 'turn/end',
-  ]);
-  assert.equal(events[0].data.turn, 1);
-  assert.deepEqual(events[2].options, { surfaceOp: 'append' });
-  assert.deepEqual(events[3].options, { surfaceOp: 'append' });
-  assert.equal(events[3].data.interrupted, true);
-  assert.equal(events[3].data.message.source.provider, 'moss_live');
+  assert.deepEqual(events.map(event => event.type), ['user/message', 'assistant/message']);
+  assert.equal(events[1].data.turn, 0);
+  assert.equal(events[1].data.step, 1);
+  assert.deepEqual(events[1].data.stream, []);
+  assert.deepEqual(events[0].options, { surfaceOp: 'append' });
+  assert.deepEqual(events[1].options, { surfaceOp: 'append' });
+  assert.equal(events[1].data.interrupted, true);
+  assert.equal(events[1].data.message.source.provider, 'moss_live');
+  assert.equal(events.some(event => event.type.startsWith('turn/') || event.type.startsWith('step/')), false);
   assert.equal(events.some(event => event.type.startsWith('plugin:') || event.type === 'tool/call'), false);
-  assert.equal(agent.runs, 1);
   assert.equal(Object.hasOwn(agent, 'prompt'), false);
 });
 
 test('deduplicates each role and never starts a second model turn', async () => {
-  const { ctx, agent, events } = fixture();
+  const { ctx, events } = fixture();
   await appendRealtimeTranscript(ctx, input());
   assert.deepEqual(await appendRealtimeTranscript(ctx, input()), { ok: true, status: 'duplicate' });
-  assert.equal(events.length, 6);
-  assert.equal(agent.runs, 1);
+  assert.equal(events.length, 2);
 });
 
-test('refuses active Sessions and invalid text', async () => {
+test('writes beside running Agent work without entering its Turn or Step', async () => {
   const { ctx, agent, events } = fixture();
   agent.status = 'running';
-  await assert.rejects(appendRealtimeTranscript(ctx, input()), error => error.code === 'session-active');
-  assert.equal(events.length, 0);
-  agent.status = 'idle';
+  events.push(
+    { type: 'turn/start', data: { turn: 4 } },
+    { type: 'step/start', data: { turn: 4, step: 1 } },
+    { type: 'assistant/message', data: { turn: 0, step: 7, message: { id: 'screen:s:old' } } },
+  );
+  const next = input();
+  next.turns.push({ id: 'turn-2', user: '下一句', assistant: '下一条回复' });
+  assert.deepEqual(await appendRealtimeTranscript(ctx, next), { ok: true, status: 'appended' });
+  assert.deepEqual(events.slice(3).map(event => [event.type, event.data.turn, event.data.step]), [
+    ['user/message', undefined, undefined], ['assistant/message', 0, 8],
+    ['user/message', undefined, undefined], ['assistant/message', 0, 9],
+  ]);
+  assert.equal(agent.status, 'running');
   const bad = input();
   bad.turns[0].user = 'bad\0text';
   await assert.rejects(appendRealtimeTranscript(ctx, bad), error => error instanceof TranscriptError && error.status === 400);
 });
 
-test('rejects an empty call instead of fabricating a trajectory message', async () => {
-  const { ctx, agent, events } = fixture();
+test('rejects an empty call instead of fabricating a message', async () => {
+  const { ctx, events } = fixture();
   const empty = { ...input(), turns: [] };
   await assert.rejects(appendRealtimeTranscript(ctx, empty), error => error instanceof TranscriptError && error.status === 400);
   assert.equal(events.length, 0);
-  assert.equal(agent.runs, 0);
-});
-
-test('drops a disconnected caller before maintenance', async () => {
-  const { ctx, agent } = fixture();
-  assert.deepEqual(await appendRealtimeTranscript(ctx, input(), () => false), { ok: true, status: 'dropped' });
-  assert.equal(agent.runs, 0);
 });
 
 test('TranscriptLog keeps final text, pairs replies and preserves cuts', () => {

@@ -1,52 +1,48 @@
 # DSH Realtime Assistant
 
-Run MOSS Live or OpenAI Realtime full-duplex speech through one DSH plugin. On phones it reuses DSH Go's existing call button, call page and audio pipeline. On desktop it adds a microphone action to the original conversation header.
+Run MOSS Live full-duplex speech as a DSH plugin. On phones it reuses DSH Go's original call button, call page and audio pipeline. On desktop it adds a microphone to the original conversation header. Speech uses the current parent Session, while every delegated task uses an official subagent child Session rather than a custom history page.
 
 ## Features
 
-- Choose **MOSS Live / OpenAI Realtime** under **Developer settings**. Both protocols share settings, credentials, voice selection, call entry points and Session recording.
-- The Host exclusively owns the API key, model WebSocket and configuration. Apps and browsers receive only PCM and public call events.
-- The existing phone call button uses a declared and negotiated `realtime` provider; without one, the original call path remains available.
-- Full-duplex capture and playback, mute, interruption, transcripts and actual playback receipts.
-- The OpenAI adapter uses GA Realtime WebSocket events. The Host resamples DSH's PCM16/16 kHz input to 24 kHz; output remains 24 kHz.
-- OpenAI turn-taking maps to `semantic_vad` eagerness `auto / high / low`. Manual interruption uses `response.cancel` and `conversation.item.truncate` with actual playback progress; server VAD also stops local playback.
-- Browser capture/playback with explicit degradation when a secure context, microphone permission or AudioWorklet is unavailable.
-- On hangup, the Host appends final transcripts to the current original DSH Session and sends the recording result before closing. No separate history, duplicate write or extra model turn.
-- User/assistant transcripts and closed Turn/Step boundaries use standard DSH events, so they appear in both the original conversation and Trajectory. No fabricated tool calls or private records reserved for DSH's internal experimental packages.
-- Voices no longer use a plain text field. The phone plugin detail page has native voice cards/list; desktop settings have a voice dialog. Tap to preview, then confirm. Custom voices and the service default are supported.
-- Bundled neutral avatars are decorative, not official character artwork. MOSS catalogue entries come from its API; OpenAI uses its official built-in voice IDs.
-- User and developer settings are separate. Native Schema and desktop selects display Chinese labels while retaining stable English protocol values.
+- The Host exclusively owns the API key, MOSS WebSocket and configuration. Apps and browsers receive only public media and events.
+- Full-duplex capture and playback, mute, interruption, two-way transcripts and actual playback receipts.
+- On an Android DSH Go build with the generic video channel, MOSS H.264 can use the front camera or screen from the original call page on demand. Frames are not stored on the Host; older app versions and desktop remain audio-only.
+- The phone uses the original call button. The desktop microphone sits immediately left of the session-panel button.
+- Every stable speech turn is immediately appended to the current DSH Session as native user/assistant messages. Hangup only fills omissions and reports persistence status. Recording neither invokes a model nor fabricates Agent Turn/Step events, so it proceeds alongside a running local Agent.
+- MOSS Client Delegation defaults to **local DSH Go**. Every task creates its own child Session through the official `spawn` subagent provider. Distinct tasks never share a child, and duplicate task IDs are deduplicated. Prompts, native messages and the complete Trajectory stay in that child; progress and a concise result return to MOSS Live while the call remains connected.
+- Hangup or disconnection detaches speech callbacks without waiting for or cancelling local work. The child Session continues. On completion, the parent receives one native `subagent-settled` summary linked to the child, without copying its tool Trajectory. The full execution remains available through the parent Session's Subagents entry. Explicit bridge disposal still cancels work.
+- All controls live in the native plugin settings. Enablement/API key, persona, conversation and voices are expanded; only Developer settings is collapsed. There are no separate Advanced, Developer or Voice panel entries.
+- Turn-taking is labelled Cautious / Default / Eager in the Chinese UI. Emotion and speaking style belong in persona or response instructions rather than a fabricated protocol field.
+- Voices use a static native select with public display names and real voice IDs. The enum contains the service default and three public voices that passed real connection tests. Other tested entries were removed because their reference-audio format or duration was rejected. It contains neither account-private voices nor the placeholder Alice example from the API documentation.
+- Phone and desktop share the same settings and voice enum. The static list does not provide account catalogue loading, custom ID input or a preview dialog.
 
 ## Install and configure
 
-1. Pack this source tree as a tarball for local installation in DSH. Direct DSH Market installation becomes available only after the npm release is published and indexed.
-2. Open the plugin settings and enter the API key under **Model credentials**. It is written only to the Host credential store, never to the app, browser or repository.
-3. Select the realtime protocol under **Developer settings**. Leave endpoint and model empty for protocol defaults. A custom compatible service must use an encrypted `wss://` endpoint.
-4. Most users only need **Persona** and **Conversation & voice**. Speed, volume, standby, wake policy, delegation and protocol controls are under **Developer settings**.
-5. On a phone, open **Voices** on the plugin detail page. On desktop, click **Choose voice** in settings. Preview generates one audio clip and never opens another realtime call.
-6. On a phone, use the original call button in a conversation. On desktop, click the microphone icon immediately left of the session-panel button in the conversation header.
-7. Return to the same conversation after hanging up to see the recording result; saved turns appear in both the conversation and its **Trajectory** tab.
+1. Install or update `dsh-realtime-assistant` from DSH Market / the DSH Go catalogue, or import a packed tarball locally.
+2. Enable realtime calls and enter the MOSS API key in plugin settings. The key is written only to the Host credential store and is never returned to the app, browser or repository.
+3. Adjust persona, conversation and voice as needed. Developer settings contains MOSS WSS, model, memory, speed, volume, standby, delegation and audio controls. Blank endpoint/model fields use MOSS defaults. For per-user memory, the plugin automatically generates and durably stores a random end-user ID without exposing it in settings.
+4. Background delegation defaults to **Local DSH Go**. Tools inherit the current DSH Session's authorization. Tasks requiring human input fail explicitly rather than fabricating a response.
+5. Use the original phone call button or the desktop microphone. Stable speech turns and task summaries appear in the parent Session. Open the corresponding child through the parent's Subagents entry to inspect progress, the complete result and Trajectory, including after hangup.
 
 ### Requirements
 
 - DSH Host: `>= 0.3.0-rc.1 < 0.4`.
-- Phone: DSH Go with native-plugin protocol v1.4 / the `realtime` capability; manifest minimum app version `1.9.3`. Older apps or Host bridges do not provide this path. Apps without cards or form controls fall back to a list.
+- Phone: DSH Go with native-plugin protocol v1.4 / `realtime`; manifest minimum app version `1.9.3`. Video additionally needs a DSH Go build with the generic `realtime.video.*` channel and Android capture implementation; other builds remain audio-only.
 - Desktop: a modern browser with the DSH web plugin client, a secure context, microphone access and AudioWorklet.
 
-## Compatibility boundary
+## Current boundaries
 
-- MOSS Live uses its official persona, scenario, language, memory, standby, delegation and media configuration fields.
-- OpenAI Realtime uses GA session, audio, transcription and interruption fields. Persona, scene description, instructions and reply language are merged into OpenAI instructions. MOSS-only memory, standby, delegation and media parameters are never sent to OpenAI.
-- Custom OpenAI Realtime voices are sent as `{ id: "voice_1234" }`; built-in voices are strings. Previews use the selected provider's Speech API and depend on account, service and voice permissions.
-- Emotion is not exposed as a fabricated official field. Put emotional and speaking-style instructions in persona or conversation instructions.
-- This release focuses on audio, transcripts and original-Session recording. Video, a full background-task manager and a long-term memory UI are not included.
+- The user interface in this release exposes MOSS Live only, without protocol switching or OpenAI Realtime settings.
+- The static enum comes from the public featured section at `https://create.moss.cn/voice/library`. Updating the upstream catalogue requires a new plugin release.
+- Results returned to MOSS Live and summarized in the parent Session are limited to 2000 Unicode characters. The local Agent is asked for a concise answer; longer summaries are truncated without affecting the complete result in the child Session.
+- A full background-task manager and a long-term memory UI are not included. Video currently covers Android camera and screen H.264 sources; desktop has no video capture UI yet.
 
 ## Troubleshooting
 
-- Disabled plugins, missing keys, unavailable Sessions and rejected configuration produce explicit errors. A declared provider that fails to start never silently switches protocols.
-- Without a realtime provider, the phone keeps its original non-realtime call path.
+- Disabled plugins, missing keys, unavailable Sessions and rejected settings produce explicit errors; the plugin never silently switches models.
+- Without a realtime provider, the phone retains DSH Go's original non-realtime call path.
 - Browser microphones require HTTPS or localhost. After denying permission, re-enable it in the browser's site settings.
-- A failed voice preview does not change the saved call configuration.
+- If local delegation is unavailable, ordinary realtime speech remains usable with delegation disabled.
 
 ## Development
 
@@ -57,7 +53,7 @@ npm run check
 npm pack --dry-run
 ```
 
-Tests use fake sockets and HTTP responses. They never contact real MOSS/OpenAI services or require a real API key.
+Tests use fake sockets and Host services. They never contact the real MOSS service or require a real API key.
 
 ## License
 

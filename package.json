@@ -1,7 +1,7 @@
 {
   "name": "dsh-realtime-assistant",
-  "version": "0.2.1",
-  "description": "MOSS Live and OpenAI Realtime full-duplex speech for DSH Go and desktop, with voice previews and native Session transcripts.",
+  "version": "0.4.0",
+  "description": "MOSS Live full-duplex speech, local DSH delegation and native Session transcripts for DSH Go and desktop.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -9,22 +9,21 @@
     "./client": "./lib/client.js",
     "./config": "./lib/config.js",
     "./moss-live": "./lib/moss-live.js",
-    "./openai-realtime": "./lib/openai-realtime.js",
-    "./voices": "./lib/voices.js",
+    "./delegation": "./lib/delegation.js",
     "./transcripts": "./lib/transcripts.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
-    "assets",
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/call.js && node --check lib/config.js && node --check lib/desktop.js && node --check lib/moss-live.js && node --check lib/openai-realtime.js && node --check lib/voices.js && node --check lib/voice-panel.js && node --check lib/voice-http.js && node --check lib/transcripts.js"
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/call.js && node --check lib/config.js && node --check lib/desktop.js && node --check lib/delegation.js && node --check lib/identity.js && node --check lib/moss-live.js && node --check lib/transcripts.js"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
@@ -40,7 +39,6 @@
     "dsh-bundle",
     "dsh-go",
     "moss-live",
-    "openai-realtime",
     "realtime",
     "voice"
   ],
@@ -73,27 +71,6 @@
       "realtime",
       "audio"
     ],
-    "assets": "./assets",
-    "contributes": {
-      "panels": [
-        {
-          "id": "voices",
-          "title": {
-            "zh": "音色",
-            "en": "Voices"
-          },
-          "icon": "speaker",
-          "placement": [
-            "plugin"
-          ],
-          "presentation": "page"
-        }
-      ],
-      "media": [
-        {
-          "id": "voice-preview"
-        }
-      ]
-    }
+    "contributes": {}
   }
 }

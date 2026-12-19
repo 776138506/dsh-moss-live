@@ -16,7 +16,8 @@ class FakeSocket extends EventEmitter {
       attach_session: ['session_attached', { session_id: 'moss-session' }],
       change_voice: ['voice_changed', { error: '' }],
       'session.update': ['session.updated', { error: '' }],
-      'media.configure': ['media.configured', { error: '', output_audio: { sample_rate: 24000 } }],
+      'media.configure': ['media.configured', { error: '', output_audio: { sample_rate: 24000 },
+        ...(this.videoCodec ? { video: { stream: { codec: this.videoCodec } } } : {}) }],
       'media.output.configure': ['media.output.configured', { error: '' }],
       'session.close': ['session.closed', { usage: {} }],
     };
@@ -62,6 +63,40 @@ test('start keeps the key in Host headers and follows official configuration ord
   await call.end();
 });
 
+test('video negotiation gates source state and writes tagged audio and MOSS video packets', async () => {
+  const socket = new FakeSocket();
+  socket.videoCodec = 'h264';
+  const call = new MossLiveConnection(options(), 'test-secret', async () => socket);
+  call.setVideoCapabilities({ codecs: ['h264', 'vp8'], sources: ['camera', 'screen'] });
+  let ready;
+  call.on('ready', event => { ready = event; });
+  await call.start();
+  assert.deepEqual(ready.video, { codec: 'h264', sources: ['camera', 'screen'] });
+  assert.deepEqual(socket.json().map(item => item.action), [
+    'attach_session', 'media.mode', 'session.update', 'media.configure', 'mic_state',
+  ]);
+  assert.deepEqual(socket.json()[1], { action: 'media.mode', binary_protocol: 'tagged-v1' });
+  assert.deepEqual(socket.json()[3].video, { stream: { codecs: ['h264', 'vp8'] } });
+  assert.equal(call.sendVideo({ source: 'camera', codec: 'h264', timestamp: 0, bytes: Uint8Array.of(1) }), false);
+  assert.equal(call.setVideoEnabled('camera', true), true);
+  assert.equal(call.sendAudio(Uint8Array.of(1, 0)), true);
+  const audio = socket.sent.at(-1).packet;
+  assert.deepEqual([...audio], [0, 1, 0]);
+  assert.equal(call.sendVideo({ source: 'camera', codec: 'h264', timestamp: 16000, keyframe: true,
+    first: true, last: true, bytes: Uint8Array.of(1, 2, 3) }), true);
+  const video = socket.sent.at(-1).packet;
+  assert.equal(video[0], 0x05);
+  assert.equal(video.readBigUInt64LE(1), 16000n);
+  assert.equal(video[9], 1);
+  assert.deepEqual([...video.subarray(10)], [1, 2, 3]);
+  assert.equal(call.sendVideo({ source: 'camera', codec: 'h264', timestamp: 16001,
+    first: false, last: false, bytes: Uint8Array.of(4) }), true);
+  assert.equal(socket.sent.at(-1).packet[9], 6);
+  assert.equal(call.setVideoEnabled('camera', false), true);
+  assert.equal(call.sendVideo({ source: 'camera', codec: 'h264', timestamp: 16002, bytes: Uint8Array.of(5) }), false);
+  await call.end();
+});
+
 test('audio contexts, final transcripts and playback receipts retain run identity', async () => {
   const socket = new FakeSocket();
   const call = new MossLiveConnection(options(), 'test-secret', async () => socket);
@@ -91,6 +126,22 @@ test('audio contexts, final transcripts and playback receipts retain run identit
     action: 'playback.stopped', run_id: 'run-1', turn_id: 'turn-1', played_audio_ms: 12, reason: 'skipped',
   });
   await call.end();
+});
+
+test('nested service errors retain their reason and reject unsupported voices as configuration', async () => {
+  const socket = new FakeSocket();
+  const call = new MossLiveConnection(options({ voiceName: 'unsupported-voice' }), 'test-secret', async () => socket);
+  call.socket = socket;
+  const pending = call.request('change_voice', { voice_name: 'unsupported-voice' }, 'voice_changed');
+  call.acceptEvent('error', { error: {
+    code: 'tts_voice_reference_format_unsupported',
+    message: 'Choose another voice or upload a supported recording.',
+  } });
+  await assert.rejects(pending, error => {
+    assert.equal(error.code, 'configuration');
+    assert.equal(error.message, 'Choose another voice or upload a supported recording.');
+    return true;
+  });
 });
 
 test('configuration and credential validation fail before connecting', async () => {
