@@ -97,6 +97,18 @@ test('video negotiation gates source state and writes tagged audio and MOSS vide
   await call.end();
 });
 
+test('unexpected close retains the public code and reason without exposing the key', async () => {
+  const socket = new FakeSocket();
+  const call = new MossLiveConnection(options(), 'test-secret', async () => socket);
+  let failure;
+  call.on('failure', error => { failure = error; });
+  await call.start();
+  socket.emit('close', 1008, Buffer.from('invalid video: test-secret'));
+  assert.equal(failure.code, 'connection');
+  assert.equal(failure.message, 'Realtime connection closed (1008: invalid video: [redacted])');
+  await call.end();
+});
+
 test('audio contexts, final transcripts and playback receipts retain run identity', async () => {
   const socket = new FakeSocket();
   const call = new MossLiveConnection(options(), 'test-secret', async () => socket);
