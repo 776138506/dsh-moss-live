@@ -28,6 +28,7 @@
 
 - DSH Host：`>= 0.3.0-rc.1 < 0.4`。
 - 手机：支持原生插件协议 v1.4／`realtime` 能力的 DSH Go，清单最低版本为 `1.9.3`；视频另需包含通用 `realtime.video.*` 通道和 Android 采集实现的 DSH Go 构建，不满足时自动保持纯音频。
+- 未合入上游的手机通用接口由 [dsh-go-realtime-compat](https://github.com/776138506/dsh-go-realtime-compat) 提供。它是可应用／移除的源码构建期兼容层，不是安装后热插拔插件；桌面端不需要该兼容层。
 - 桌面：支持插件 Web 客户端、安全上下文、麦克风与 AudioWorklet 的现代浏览器。
 
 ## 当前边界

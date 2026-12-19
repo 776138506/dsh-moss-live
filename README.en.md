@@ -28,6 +28,7 @@ Run MOSS Live full-duplex speech as a DSH plugin. On phones it reuses DSH Go's o
 
 - DSH Host: `>= 0.3.0-rc.1 < 0.4`.
 - Phone: DSH Go with native-plugin protocol v1.4 / `realtime`; manifest minimum app version `1.9.3`. Video additionally needs a DSH Go build with the generic `realtime.video.*` channel and Android capture implementation; other builds remain audio-only.
+- Phone interfaces not yet upstreamed live in [dsh-go-realtime-compat](https://github.com/776138506/dsh-go-realtime-compat). It is a removable source/build-time compatibility layer, not a hot-pluggable installed-app plugin; desktop does not need it.
 - Desktop: a modern browser with the DSH web plugin client, a secure context, microphone access and AudioWorklet.
 
 ## Current boundaries
